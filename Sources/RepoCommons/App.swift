@@ -66,6 +66,13 @@ final class Store {
         NSPasteboard.general.setString(pendingReport(scope: folder?.path ?? "todas as pastas", repos: repos), forType: .string)
     }
 
+    /// Copies a snapshot of every non-ignored repo, clean ones included.
+    func copyContext() {
+        let repos = repos.filter { !isIgnored($0.url) }.map { (url: $0.url, status: $0.status) }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(contextReport(repos: repos), forType: .string)
+    }
+
     func setIgnored(_ urls: Set<URL>, _ value: Bool) {
         for url in urls {
             if value { ignored.insert(url.path) } else { ignored.remove(url.path) }
@@ -243,6 +250,16 @@ struct ContentView: View {
                             .tag(Scope.ignored)
                     }
                 }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button { store.copyContext() } label: {
+                    Label { Text("Exportar Contexto") } icon: { Image(systemName: "doc.on.clipboard").foregroundStyle(Color.brand) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.borderless)
+                .padding(10)
+                .help("Copia o estado de todos os repos (exceto ignorados), para colar num coding agent")
+                .disabled(store.repos.isEmpty)
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
             .onChange(of: ignoredCount) { if ignoredCount == 0, scope == .ignored { scope = .all } }

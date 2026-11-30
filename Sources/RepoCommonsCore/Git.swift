@@ -153,21 +153,39 @@ public func pendingReport(scope: String, repos: [(url: URL, status: RepoStatus?)
     let pending = repos.compactMap { r in r.status.flatMap { $0.isPending ? (url: r.url, status: $0) : nil } }
         .sorted { $0.url.path < $1.url.path }
     let unchecked = repos.filter { $0.status == nil }.map(\.url.path).sorted()
-    func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
     func section(_ title: String, _ lines: [String]) -> String {
         "\(title) em \(scope) (\(lines.count)):\n\n" + lines.joined(separator: "\n") + "\n"
     }
     var sections: [String] = []
     if !pending.isEmpty {
         sections.append(section("Repos com mudanças pendentes", pending.map { url, s in
-            var parts: [String] = []
-            if s.changes > 0 { parts.append(count(s.changes, "arquivo não commitado", "arquivos não commitados")) }
-            if s.ahead > 0 { parts.append(count(s.ahead, "commit não enviado", "commits não enviados")) }
-            if s.branch != nil && !s.hasUpstream { parts.append("sem upstream") }
-            if s.behind > 0 { parts.append(count(s.behind, "commit atrás do remoto", "commits atrás do remoto")) }
-            return "- \(url.path) [\(s.branch ?? "detached")]: " + parts.joined(separator: ", ")
+            "- \(url.path) [\(s.branch ?? "detached")]: " + workParts(s).joined(separator: ", ")
         }))
     }
     if !unchecked.isEmpty { sections.append(section("Repos com status não verificado", unchecked.map { "- \($0)" })) }
     return sections.isEmpty ? "Nenhum repo com mudanças pendentes em \(scope).\n" : sections.joined(separator: "\n")
+}
+
+private func workParts(_ s: RepoStatus) -> [String] {
+    func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+    var parts: [String] = []
+    if s.changes > 0 { parts.append(count(s.changes, "arquivo não commitado", "arquivos não commitados")) }
+    if s.ahead > 0 { parts.append(count(s.ahead, "commit não enviado", "commits não enviados")) }
+    if s.branch != nil && !s.hasUpstream { parts.append("sem upstream") }
+    if s.behind > 0 { parts.append(count(s.behind, "commit atrás do remoto", "commits atrás do remoto")) }
+    return parts
+}
+
+/// Markdown snapshot of every given repo, clean ones included, one line each, to paste into a coding agent.
+/// Unlike `pendingReport` it lists everything: branch, pending work (or "limpo"), and HEAD's commit date.
+public func contextReport(repos: [(url: URL, status: RepoStatus?)]) -> String {
+    let day = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+    let lines = repos.sorted { $0.url.path < $1.url.path }.map { url, status in
+        guard let s = status else { return "- \(url.path): status não verificado" }
+        var parts = workParts(s)
+        if parts.isEmpty { parts.append("limpo") }
+        if let date = s.lastCommit { parts.append("último commit \(date.formatted(day))") } else { parts.append("sem commits") }
+        return "- \(url.path) [\(s.branch ?? "detached")]: " + parts.joined(separator: ", ")
+    }
+    return "Contexto de \(repos.count) \(repos.count == 1 ? "repo" : "repos"):\n\n" + lines.joined(separator: "\n") + "\n"
 }

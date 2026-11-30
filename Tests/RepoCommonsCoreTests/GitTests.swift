@@ -313,3 +313,22 @@ private func pushFromElsewhere(_ root: URL, _ remote: URL, _ name: String) throw
 
     """)
 }
+
+@Test func contextReportListsEveryRepoCleanOnesIncluded() {
+    var dirty = RepoStatus(); dirty.branch = "main"; dirty.hasUpstream = true; dirty.changes = 2; dirty.ahead = 1
+    var clean = RepoStatus(); clean.branch = "dev"; clean.hasUpstream = true
+    clean.lastCommit = Date(timeIntervalSince1970: 1_764_417_600) // 2025-11-29 12:00 UTC
+    let report = contextReport(repos: [
+        (URL(fileURLWithPath: "/w/c"), nil),
+        (URL(fileURLWithPath: "/w/b"), clean),
+        (URL(fileURLWithPath: "/w/a"), dirty),
+    ])
+    #expect(report == """
+    Contexto de 3 repos:
+
+    - /w/a [main]: 2 arquivos não commitados, 1 commit não enviado, sem commits
+    - /w/b [dev]: limpo, último commit 2025-11-29
+    - /w/c: status não verificado
+
+    """)
+}
