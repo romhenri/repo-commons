@@ -11,6 +11,14 @@ It is a native SwiftUI app with no dependencies, built only with the Swift toolc
 
 Requires macOS 14 or later and `git` at `/usr/bin/git`, which comes with the Xcode Command Line Tools (`xcode-select --install`). Xcode itself is not needed.
 
+### Download
+
+1. Download `RepoCommons.zip` from the [latest release](https://github.com/romhenri/repo-commons/releases/latest) and unzip it. The app is universal (Apple Silicon and Intel).
+2. Move `RepoCommons.app` to `/Applications`.
+3. The app is not notarized, so macOS blocks the first launch. Either run `xattr -dr com.apple.quarantine /Applications/RepoCommons.app` once, or try to open it, then go to System Settings > Privacy & Security and click "Open Anyway".
+
+### Build from source
+
 ```sh
 git clone https://github.com/romhenri/repo-commons.git
 cd repo-commons
@@ -18,9 +26,7 @@ cd repo-commons
 cp -R dist/RepoCommons.app /Applications/
 ```
 
-`bundle.sh` builds a universal (Apple Silicon and Intel) app into `dist/RepoCommons.app` and a zipped copy in `dist/RepoCommons.zip`. The app is not notarized, so the first time, open it with right click > Open.
-
-To update, quit the app and run the same `./bundle.sh` and copy again after a `git pull`.
+`bundle.sh` builds a universal app into `dist/RepoCommons.app` and a zipped copy in `dist/RepoCommons.zip`. To update, quit the app, `git pull`, and run the same two commands again.
 
 ## Usage example
 
@@ -54,6 +60,16 @@ The interface is in Brazilian Portuguese. Labels below are quoted as they appear
    - /Users/me/Work/api-gateway [main]: 2 commits não enviados
    - /Users/me/Work/billing-service [feat/invoices]: 1 arquivo não commitado, sem upstream
    - /Users/me/Work/web-dashboard [main]: 3 arquivos não commitados, 1 commit atrás do remoto
+   ```
+
+8. **Export the full picture.** "Exportar Contexto" (export context), at the bottom of the sidebar, copies every repo that is not ignored, clean ones included, one line each with branch, pending work (or "limpo", clean) and last commit date:
+
+   ```
+   Contexto de 3 repos:
+
+   - /Users/me/Work/api-gateway [main]: 2 commits não enviados, último commit 2026-11-28
+   - /Users/me/Work/billing-service [main]: limpo, último commit 2026-11-20
+   - /Users/me/Work/web-dashboard [main]: 3 arquivos não commitados, último commit 2026-11-27
    ```
 
 Status refreshes on launch, with the refresh button (⌘R), and after every fetch or pull.
