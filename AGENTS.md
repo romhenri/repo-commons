@@ -1,6 +1,8 @@
 # AGENTS.md
 
 Native macOS dashboard for many git repos. Swift + SwiftUI, macOS 14+, SwiftPM only: the dev machine has no Xcode, so build with `swift build` and package with `./bundle.sh`.
+- macOS 27 SDKs can't build the SwiftUI target without Xcode (the `@State` macro plugin is missing from the Command Line Tools). `bundle.sh` picks the newest macOS 26 SDK itself. For dev builds and tests, set it by hand:
+  `export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`, then `swift build`, and `swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing`.
 
 ## Identity
 

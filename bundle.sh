@@ -2,12 +2,17 @@
 # Builds dist/RepoCommons.app (unsigned) and dist/RepoCommons.zip from the Swift package. No Xcode needed.
 set -eu
 VERSION="${VERSION:-0.1.0}"
+# macOS 27 SDKs make SwiftUI's @State a macro whose plugin ships only with Xcode, not the Command Line Tools,
+# so build on the newest macOS 26 SDK when one is installed. An explicit SDKROOT wins.
+SDK26=$(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.*.sdk 2>/dev/null | sort -V | tail -1)
+if [ -n "$SDK26" ]; then export SDKROOT="${SDKROOT:-$SDK26}"; fi
 APP=dist/RepoCommons.app
 rm -rf dist && mkdir -p "$APP/Contents/MacOS"
-# Universal binary: one build per arch, then lipo (`--arch a --arch b` would need Xcode's xcbuild).
-for arch in arm64 x86_64; do swift build -c release --triple "$arch-apple-macosx14.0"; done
-lipo -create -output "$APP/Contents/MacOS/RepoCommons" \
-  .build/arm64-apple-macosx/release/RepoCommons .build/x86_64-apple-macosx/release/RepoCommons
+# Universal binary in one build: the Swift Build backend handles several --arch without Xcode.
+swift build -c release --arch arm64 --arch x86_64
+cp "$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/RepoCommons" "$APP/Contents/MacOS/RepoCommons"
+ARCHS=$(lipo -archs "$APP/Contents/MacOS/RepoCommons") # fail instead of shipping a one-arch app
+case "$ARCHS" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "not universal: $ARCHS" >&2; exit 1 ;; esac
 # App icon: render the 1024px master, downscale into an iconset, pack as .icns.
 ICONSET=.build/AppIcon.iconset
 rm -rf "$ICONSET" && mkdir -p "$ICONSET" "$APP/Contents/Resources"
