@@ -72,6 +72,8 @@ The interface is in Brazilian Portuguese. Labels below are quoted as they appear
    - /Users/me/Work/web-dashboard [main]: 3 arquivos não commitados, último commit 2026-11-27
    ```
 
+9. **Triage with an agent.** The "…" button next to "Exportar Contexto" offers "Gerenciar com o Claude" and "Gerenciar com o Codex". Each opens Terminal running `claude` or `codex` (it must be installed and on your PATH) in the deepest folder that holds every repo, with that same context and a prompt asking it to recommend, repo by repo, whether to discard, finish, commit, fix or push. It changes nothing until you decide; Claude asks each decision with its AskUserQuestion tool.
+
 Status refreshes on launch, with the refresh button (⌘R), and after every fetch or pull.
 
 ## Development setup
