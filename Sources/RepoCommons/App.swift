@@ -73,6 +73,44 @@ final class Store {
         NSPasteboard.general.setString(contextReport(repos: repos), forType: .string)
     }
 
+    /// Opens Terminal running `agent` (claude or codex) with the context report and a triage prompt, in the
+    /// deepest folder holding every repo so the agent can reach all of them.
+    func manage(with agent: String) {
+        let urls = repos.filter { !isIgnored($0.url) }.map(\.url)
+        let prompt = """
+        Abaixo está o estado dos meus repositórios git. Para cada repo com trabalho pendente (mudanças não \
+        commitadas ou commits não enviados), investigue o que está pendente (git status, git diff, git log) e \
+        recomende o que fazer: descartar, terminar, commitar, corrigir, enviar etc. Não altere nada ainda: \
+        apresente as recomendações repo a repo para eu decidir.\(agent == "claude" ? """
+         Para cada decisão, use a ferramenta AskUserQuestion: uma pergunta por repo, com as ações possíveis \
+        como opções e a sua recomendação primeiro. Só aja depois da minha resposta.
+        """ : "")
+
+
+        """ + contextReport(repos: repos.filter { !isIgnored($0.url) }.map { (url: $0.url, status: $0.status) })
+        let dir = commonAncestor(of: urls) ?? FileManager.default.homeDirectoryForCurrentUser
+        let id = UUID().uuidString
+        let promptURL = FileManager.default.temporaryDirectory.appendingPathComponent("rc-\(id).txt")
+        let scriptURL = FileManager.default.temporaryDirectory.appendingPathComponent("rc-\(id).command")
+        func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        // Terminal runs a .command in the user's login shell environment, so the agent is found on their PATH.
+        let script = """
+        #!/bin/sh
+        rm -f "$0"
+        cd \(quote(dir.path)) || exit 1
+        p=$(cat \(quote(promptURL.path))); rm -f \(quote(promptURL.path))
+        exec \(agent) "$p"
+
+        """
+        do {
+            try prompt.write(to: promptURL, atomically: true, encoding: .utf8)
+            try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+        } catch { return }
+        guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
+        NSWorkspace.shared.open([scriptURL], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+    }
+
     func setIgnored(_ urls: Set<URL>, _ value: Bool) {
         for url in urls {
             if value { ignored.insert(url.path) } else { ignored.remove(url.path) }
@@ -252,13 +290,26 @@ struct ContentView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button { store.copyContext() } label: {
-                    Label { Text("Exportar Contexto") } icon: { Image(systemName: "doc.on.clipboard").foregroundStyle(Color.brand) }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                HStack {
+                    Button { store.copyContext() } label: {
+                        Label { Text("Exportar Contexto") } icon: { Image(systemName: "doc.on.clipboard").foregroundStyle(Color.brand) }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Copia o estado de todos os repos (exceto ignorados), para colar num coding agent")
+                    Menu {
+                        Button("Gerenciar com o Claude") { store.manage(with: "claude") }
+                        Button("Gerenciar com o Codex") { store.manage(with: "codex") }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .opacity(0.5)
+                    .help("Abre um coding agent no Terminal com o contexto, para decidir o que fazer em cada repo pendente")
                 }
-                .buttonStyle(.borderless)
                 .padding(10)
-                .help("Copia o estado de todos os repos (exceto ignorados), para colar num coding agent")
                 .disabled(store.repos.isEmpty)
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)

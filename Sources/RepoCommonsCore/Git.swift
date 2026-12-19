@@ -189,3 +189,12 @@ public func contextReport(repos: [(url: URL, status: RepoStatus?)]) -> String {
     }
     return "Contexto de \(repos.count) \(repos.count == 1 ? "repo" : "repos"):\n\n" + lines.joined(separator: "\n") + "\n"
 }
+
+/// Deepest folder that contains every given URL, compared by whole path components. nil for no URLs.
+public func commonAncestor(of urls: [URL]) -> URL? {
+    guard var common = urls.first?.standardizedFileURL.pathComponents else { return nil }
+    for url in urls.dropFirst() {
+        common = zip(common, url.standardizedFileURL.pathComponents).prefix { $0 == $1 }.map(\.0)
+    }
+    return URL(fileURLWithPath: NSString.path(withComponents: common))
+}

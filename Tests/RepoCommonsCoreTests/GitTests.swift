@@ -332,3 +332,12 @@ private func pushFromElsewhere(_ root: URL, _ remote: URL, _ name: String) throw
 
     """)
 }
+
+@Test func commonAncestorIsTheDeepestSharedFolder() {
+    func path(_ paths: String...) -> String? { commonAncestor(of: paths.map { URL(fileURLWithPath: $0) })?.path }
+    #expect(path("/u/me/Dev/a", "/u/me/Work/b") == "/u/me")
+    #expect(path("/a/b", "/a/bc") == "/a") // whole components, not string prefixes
+    #expect(path("/a/b") == "/a/b")
+    #expect(path("/a", "/b") == "/")
+    #expect(path() == nil)
+}
