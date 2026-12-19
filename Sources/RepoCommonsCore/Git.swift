@@ -177,14 +177,17 @@ private func workParts(_ s: RepoStatus) -> [String] {
 }
 
 /// Markdown snapshot of every given repo, clean ones included, one line each, to paste into a coding agent.
-/// Unlike `pendingReport` it lists everything: branch, pending work (or "limpo"), and HEAD's commit date.
-public func contextReport(repos: [(url: URL, status: RepoStatus?)]) -> String {
-    let day = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+/// Unlike `pendingReport` it lists everything: branch, pending work (or "limpo"), and HEAD's commit date and time.
+public func contextReport(repos: [(url: URL, status: RepoStatus?)], timeZone: TimeZone = .current) -> String {
+    let day = DateFormatter()
+    day.locale = Locale(identifier: "pt_BR")
+    day.timeZone = timeZone
+    day.dateFormat = "d 'de' MMMM, yyyy '('HH:mm')'"
     let lines = repos.sorted { $0.url.path < $1.url.path }.map { url, status in
         guard let s = status else { return "- \(url.path): status não verificado" }
         var parts = workParts(s)
         if parts.isEmpty { parts.append("limpo") }
-        if let date = s.lastCommit { parts.append("último commit \(date.formatted(day))") } else { parts.append("sem commits") }
+        if let date = s.lastCommit { parts.append("último commit \(day.string(from: date))") } else { parts.append("sem commits") }
         return "- \(url.path) [\(s.branch ?? "detached")]: " + parts.joined(separator: ", ")
     }
     return "Contexto de \(repos.count) \(repos.count == 1 ? "repo" : "repos"):\n\n" + lines.joined(separator: "\n") + "\n"

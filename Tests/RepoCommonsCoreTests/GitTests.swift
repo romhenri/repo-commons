@@ -322,12 +322,12 @@ private func pushFromElsewhere(_ root: URL, _ remote: URL, _ name: String) throw
         (URL(fileURLWithPath: "/w/c"), nil),
         (URL(fileURLWithPath: "/w/b"), clean),
         (URL(fileURLWithPath: "/w/a"), dirty),
-    ])
+    ], timeZone: TimeZone(identifier: "UTC")!)
     #expect(report == """
     Contexto de 3 repos:
 
     - /w/a [main]: 2 arquivos não commitados, 1 commit não enviado, sem commits
-    - /w/b [dev]: limpo, último commit 2025-11-29
+    - /w/b [dev]: limpo, último commit 29 de novembro, 2025 (12:00)
     - /w/c: status não verificado
 
     """)
