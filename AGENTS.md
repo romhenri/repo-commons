@@ -13,7 +13,7 @@ Native macOS dashboard for many git repos. Swift + SwiftUI, macOS 14+, SwiftPM o
 
 ## Conventions
 
-- UI text is Brazilian Portuguese, hardcoded. Dates use the `pt_BR` locale.
+- UI text is Brazilian Portuguese by default, with English chosen in Ajustes: every UI string goes through `tr("pt", "en")` in `App.swift`, and dates use `appLocale`. Reports and agent prompts stay Portuguese.
 - Clean-room project: inspired by RepoFlock, built only from original code, names and assets.
 - Pull is always `git pull --ff-only` and push is a plain `git push`, never forced. Both run only on a user click. Batch git operations run at most 4 at a time (`Git.batch`).
 - Tests are integration tests against real git repos in a temp dir, at the `RepoCommonsCore` public API. New core behaviour gets its test there first.

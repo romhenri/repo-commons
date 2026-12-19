@@ -5,6 +5,7 @@ import SwiftUI
 @main
 struct RepoCommonsApp: App {
     @State private var store = Store()
+    @AppStorage("language") private var language = Language.pt
 
     init() {
         if let i = CommandLine.arguments.firstIndex(of: "--render-icon"), i + 1 < CommandLine.arguments.count {
@@ -18,8 +19,10 @@ struct RepoCommonsApp: App {
 
     var body: some Scene {
         Window("repo-commons", id: "main") {
-            ContentView().environment(store).frame(minWidth: 800, minHeight: 400)
+            // Rebuilt on a language change, so every tr() string switches at once.
+            ContentView().environment(store).environment(\.locale, appLocale).frame(minWidth: 800, minHeight: 400).id(language)
         }
+        Settings { SettingsView() }
     }
 }
 
@@ -124,7 +127,7 @@ final class Store {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
-        panel.prompt = "Adicionar"
+        panel.prompt = tr("Adicionar", "Add")
         guard panel.runModal() == .OK else { return }
         folders += panel.urls.filter { !folders.contains($0) }
         save()
@@ -234,7 +237,41 @@ struct ContentView: View {
     @State private var selection = Set<URL>()
     @State private var onlyDirty = false
     @State private var onlyUnpushed = false
-    @State private var sortOrder = [KeyPathComparator(\Repo.name)]
+    @State private var sortOrder = [Self.savedComparator()]
+    @AppStorage("rememberSort") private var rememberSort = true
+    @AppStorage("autoRefreshMinutes") private var autoRefreshMinutes = 0
+    @AppStorage("fetchOnLaunch") private var fetchOnLaunch = false
+
+    private static func savedComparator() -> KeyPathComparator<Repo> {
+        let d = UserDefaults.standard
+        guard d.object(forKey: "rememberSort") == nil || d.bool(forKey: "rememberSort") else { return KeyPathComparator(\Repo.name) }
+        return comparator(d.string(forKey: "sortColumn") ?? "", reverse: d.bool(forKey: "sortReverse"))
+    }
+
+    /// Table sort columns by the name saved in UserDefaults, so the chosen order survives a relaunch.
+    private static let sortColumns: [(name: String, keyPath: PartialKeyPath<Repo>)] = [
+        ("name", \Repo.name), ("branch", \Repo.branchKey), ("changes", \Repo.changesKey),
+        ("ahead", \Repo.aheadKey), ("result", \Repo.resultKey), ("lastCommit", \Repo.lastCommitKey),
+    ]
+
+    private static func comparator(_ name: String, reverse: Bool) -> KeyPathComparator<Repo> {
+        let order: SortOrder = reverse ? .reverse : .forward
+        switch name {
+        case "branch": return KeyPathComparator(\Repo.branchKey, order: order)
+        case "changes": return KeyPathComparator(\Repo.changesKey, order: order)
+        case "ahead": return KeyPathComparator(\Repo.aheadKey, order: order)
+        case "result": return KeyPathComparator(\Repo.resultKey, order: order)
+        case "lastCommit": return KeyPathComparator(\Repo.lastCommitKey, order: order)
+        default: return KeyPathComparator(\Repo.name, order: order)
+        }
+    }
+
+    private func saveSort() {
+        guard rememberSort, let first = sortOrder.first,
+              let name = Self.sortColumns.first(where: { $0.keyPath == first.keyPath })?.name else { return }
+        UserDefaults.standard.set(name, forKey: "sortColumn")
+        UserDefaults.standard.set(first.order == .reverse, forKey: "sortReverse")
+    }
     @State private var query = ""
     @State private var about: Repo?
 
@@ -265,10 +302,10 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $scope) {
-                BrandLabel(title: "Todas", icon: "square.stack.3d.up")
+                BrandLabel(title: tr("Todas", "All"), icon: "square.stack.3d.up")
                     .tag(Scope.all)
                     .contextMenu { batchMenu(for: nil) }
-                Section("Pastas") {
+                Section(tr("Pastas", "Folders")) {
                     ForEach(store.folders, id: \.self) { folder in
                         BrandLabel(title: folder.lastPathComponent, icon: "folder")
                             .help(folder.path)
@@ -276,7 +313,7 @@ struct ContentView: View {
                             .contextMenu {
                                 batchMenu(for: folder)
                                 Divider()
-                                Button("Remover") {
+                                Button(tr("Remover", "Remove")) {
                                     if scope == .folder(folder) { scope = .all }
                                     store.remove(folder)
                                 }
@@ -285,7 +322,7 @@ struct ContentView: View {
                 }
                 if ignoredCount > 0 {
                     Section {
-                        BrandLabel(title: "Ignorados", icon: "eye.slash")
+                        BrandLabel(title: tr("Ignorados", "Ignored"), icon: "eye.slash")
                             .badge(ignoredCount)
                             .tag(Scope.ignored)
                     }
@@ -294,13 +331,13 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) {
                 HStack {
                     Button { store.copyContext() } label: {
-                        Label { Text("Exportar Contexto") } icon: { Image(systemName: "doc.on.clipboard").foregroundStyle(Color.brand) }
+                        Label { Text(tr("Exportar Contexto", "Export Context")) } icon: { Image(systemName: "doc.on.clipboard").foregroundStyle(Color.brand) }
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.borderless)
-                    .help("Copia o estado de todos os repos (exceto ignorados), para colar num coding agent")
+                    .help(tr("Copia o estado de todos os repos (exceto ignorados), para colar num coding agent", "Copies the state of every repo (except ignored), to paste into a coding agent"))
                     AgentMenu { store.manage(with: $0) }
-                    .help("Abre um coding agent no Terminal com o contexto, para decidir o que fazer em cada repo pendente")
+                    .help(tr("Abre um coding agent no Terminal com o contexto, para decidir o que fazer em cada repo pendente", "Opens a coding agent in Terminal with the context, to decide what to do with each pending repo"))
                 }
                 .padding(10)
                 .disabled(store.repos.isEmpty)
@@ -310,11 +347,11 @@ struct ContentView: View {
         } detail: {
             if store.folders.isEmpty {
                 ContentUnavailableView {
-                    Label("Nenhuma pasta", systemImage: "folder.badge.plus")
+                    Label(tr("Nenhuma pasta", "No folders"), systemImage: "folder.badge.plus")
                 } description: {
-                    Text("Adicione pastas que contêm repositórios git.")
+                    Text(tr("Adicione pastas que contêm repositórios git.", "Add folders that contain git repositories."))
                 } actions: {
-                    Button("Adicionar pasta…") { store.addFolders() }
+                    Button(tr("Adicionar pasta…", "Add Folder…")) { store.addFolders() }
                 }
             } else {
                 VStack(spacing: 0) {
@@ -322,18 +359,18 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         HStack {
                             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                            TextField("Buscar", text: $query, prompt: Text("Buscar por repo, caminho ou branch"))
+                            TextField(tr("Buscar", "Search"), text: $query, prompt: Text(tr("Buscar por repo, caminho ou branch", "Search by repo, path or branch")))
                                 .textFieldStyle(.plain)
                                 .onExitCommand { query = "" }
                             if !query.isEmpty {
-                                Button("Limpar", systemImage: "xmark.circle.fill") { query = "" }
+                                Button(tr("Limpar", "Clear"), systemImage: "xmark.circle.fill") { query = "" }
                                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
                             }
                         }
                         .padding(.horizontal, 8).padding(.vertical, 6)
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
-                        Toggle("Só sujos", isOn: $onlyDirty).toggleStyle(.button)
-                        Toggle("Só unpushed", isOn: $onlyUnpushed).toggleStyle(.button)
+                        Toggle(tr("Só sujos", "Only dirty"), isOn: $onlyDirty).toggleStyle(.button)
+                        Toggle(tr("Só unpushed", "Only unpushed"), isOn: $onlyUnpushed).toggleStyle(.button)
                     }
                     .padding(10)
                     Divider()
@@ -346,19 +383,33 @@ struct ContentView: View {
                 Image(nsImage: appIcon).resizable().frame(width: 24, height: 24).accessibilityHidden(true)
             }
             ToolbarItemGroup {
-                Button("Adicionar pasta", systemImage: "folder.badge.plus") { store.addFolders() }
+                Button(tr("Adicionar pasta", "Add Folder"), systemImage: "folder.badge.plus") { store.addFolders() }
                 Group {
-                    Button("Atualizar", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
+                    Button(tr("Atualizar", "Refresh"), systemImage: "arrow.clockwise") { Task { await store.refresh() } }
                         .keyboardShortcut("r")
                     Button("Fetch", systemImage: "arrow.down.circle") { Task { await store.run(.fetch, in: folder) } }
-                        .help(folder == nil ? "Fetch em todos os repos" : "Fetch nos repos desta pasta")
+                        .help(folder == nil ? tr("Fetch em todos os repos", "Fetch every repo") : tr("Fetch nos repos desta pasta", "Fetch the repos in this folder"))
                     Button("Pull", systemImage: "arrow.down.to.line") { Task { await store.run(.pull, in: folder) } }
-                        .help(folder == nil ? "Pull (ff-only) em todos os repos" : "Pull (ff-only) nos repos desta pasta")
+                        .help(folder == nil ? tr("Pull (ff-only) em todos os repos", "Pull (ff-only) every repo") : tr("Pull (ff-only) nos repos desta pasta", "Pull (ff-only) the repos in this folder"))
                 }
                 .disabled(store.running || scope == .ignored)
+                SettingsLink { Label(tr("Ajustes", "Settings"), systemImage: "gearshape") }
+                    .help(tr("Ajustes", "Settings"))
             }
         }
-        .task { await store.refresh() }
+        .task {
+            await store.refresh()
+            if fetchOnLaunch { await store.run(.fetch, in: nil) }
+        }
+        .task(id: autoRefreshMinutes) {
+            // Status only, never fetch: a local, quiet rescan every N minutes while the window is open.
+            guard autoRefreshMinutes > 0 else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(autoRefreshMinutes * 60))
+                if !Task.isCancelled { await store.refresh() }
+            }
+        }
+        .onChange(of: sortOrder) { saveSort() }
         .sheet(item: $about) { AboutSheet(repo: $0) }
     }
 
@@ -374,11 +425,11 @@ struct ContentView: View {
             TableColumn("Branch", value: \.branchKey) { repo in
                 if let s = repo.status {
                     let noUpstream = s.branch != nil && !s.hasUpstream
-                    Text((s.branch ?? "(detached)") + (noUpstream ? "  · sem upstream" : ""))
+                    Text((s.branch ?? "(detached)") + (noUpstream ? tr("  · sem upstream", "  · no upstream") : ""))
                         .foregroundStyle(noUpstream ? Color.orange : .primary)
                 }
             }
-            TableColumn("Mudanças", value: \.changesKey) { repo in
+            TableColumn(tr("Mudanças", "Changes"), value: \.changesKey) { repo in
                 if let s = repo.status, s.changes > 0 {
                     Text("\(s.changes)")
                         .foregroundStyle(.orange)
@@ -401,13 +452,11 @@ struct ContentView: View {
                         .help(result)
                 }
             }
-            TableColumn("Último commit", value: \.lastCommitKey) { repo in
+            TableColumn(tr("Último commit", "Last commit"), value: \.lastCommitKey) { repo in
                 if let date = repo.status?.lastCommit {
-                    // UI strings are hardcoded Portuguese, so dates follow suit regardless of bundle localizations.
-                    let ptBR = Locale(identifier: "pt_BR")
-                    Text(date, format: Date.RelativeFormatStyle(presentation: .named, locale: ptBR))
+                    Text(date, format: Date.RelativeFormatStyle(presentation: .named, locale: appLocale))
                         .foregroundStyle(.secondary)
-                        .help(date.formatted(Date.FormatStyle(date: .long, time: .shortened, locale: ptBR)))
+                        .help(date.formatted(Date.FormatStyle(date: .long, time: .shortened, locale: appLocale)))
                 }
             }
             .width(min: 90, ideal: 110)
@@ -415,10 +464,10 @@ struct ContentView: View {
         .overlay { if visible.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) } }
         .contextMenu(forSelectionType: URL.self) { urls in
             if urls.count == 1, let repo = store.repos.first(where: { $0.url == urls.first }) {
-                Button("Sobre") { about = repo }
+                Button(tr("Sobre", "About")) { about = repo }
                 Divider()
             }
-            Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }
+            Button(tr("Mostrar no Finder", "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }
             ForEach(openers, id: \.bundleID) { opener in
                 if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: opener.bundleID) {
                     Button(opener.title) {
@@ -429,15 +478,15 @@ struct ContentView: View {
             Divider()
             Button("Push") { Task { await store.run(.push, on: Array(urls)) } }
                 .disabled(store.running)
-            Button("Copiar path") {
+            Button(tr("Copiar path", "Copy Path")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(urls.map(\.path).joined(separator: "\n"), forType: .string)
             }
             Divider()
             if scope == .ignored {
-                Button("Deixar de ignorar") { store.setIgnored(urls, false) }
+                Button(tr("Deixar de ignorar", "Stop Ignoring")) { store.setIgnored(urls, false) }
             } else {
-                Button("Ignorar") { store.setIgnored(urls, true) }
+                Button(tr("Ignorar", "Ignore")) { store.setIgnored(urls, true) }
             }
         } primaryAction: { urls in
             urls.forEach { NSWorkspace.shared.open($0) }
@@ -451,57 +500,171 @@ struct ContentView: View {
             Button("Pull") { Task { await store.run(.pull, in: folder) } }
         }
         .disabled(store.running)
-        Button("Copiar relatório") { store.copyReport(for: folder) }
-            .help("Copia os paths dos repos com mudanças pendentes, para colar num coding agent")
+        Button(tr("Copiar relatório", "Copy Report")) { store.copyReport(for: folder) }
+            .help(tr("Copia os paths dos repos com mudanças pendentes, para colar num coding agent", "Copies the paths of repos with pending changes, to paste into a coding agent"))
     }
 
     /// "Open with" targets in the row context menu; an app missing from this Mac is simply not listed.
     private let openers = [
-        (title: "Abrir no Terminal", bundleID: "com.apple.Terminal"),
-        (title: "Abrir com Code", bundleID: "com.microsoft.VSCode"),
-        (title: "Abrir com Zed", bundleID: "dev.zed.Zed"),
+        (title: tr("Abrir no Terminal", "Open in Terminal"), bundleID: "com.apple.Terminal"),
+        (title: tr("Abrir com Code", "Open with Code"), bundleID: "com.microsoft.VSCode"),
+        (title: tr("Abrir com Zed", "Open with Zed"), bundleID: "dev.zed.Zed"),
     ]
 }
 
 /// One repo's pending work: changed files and commits on no remote, with a button to copy it all.
 struct AboutSheet: View {
     let repo: Repo
-    @State private var text = "Carregando…"
+    @State private var details: (files: [String], commits: [String])?
+    @State private var error: String?
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
 
+    /// Plain-text version of what the sheet shows, for the clipboard and the agent.
+    private var text: String {
+        var parts = [contextReport(repos: [(url: repo.url, status: repo.status)])]
+        if let d = details {
+            if !d.files.isEmpty { parts.append("Arquivos não commitados:\n\n" + d.files.joined(separator: "\n") + "\n") }
+            if !d.commits.isEmpty { parts.append("Commits não enviados:\n\n" + d.commits.joined(separator: "\n") + "\n") }
+        }
+        if let error { parts.append(error) }
+        return parts.joined(separator: "\n")
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(repo.name).font(.headline)
+        VStack(alignment: .leading, spacing: 0) {
+            header.padding()
+            Divider()
             ScrollView {
-                Text(text).monospaced().textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 18) {
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    } else if let d = details {
+                        if d.files.isEmpty && d.commits.isEmpty {
+                            Label(tr("Nada pendente", "Nothing pending"), systemImage: "checkmark.circle").foregroundStyle(.secondary)
+                        }
+                        if !d.files.isEmpty {
+                            section(tr("Arquivos não commitados", "Uncommitted files"), d.files.count) {
+                                ForEach(d.files, id: \.self) { FileRow(line: $0) }
+                            }
+                        }
+                        if !d.commits.isEmpty {
+                            section(tr("Commits não enviados", "Unpushed commits"), d.commits.count) {
+                                ForEach(d.commits, id: \.self) { line in
+                                    let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+                                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                        Text(parts[0]).monospaced().foregroundStyle(Color.brand)
+                                        Text(parts.count > 1 ? parts[1] : "").lineLimit(1).truncationMode(.tail)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
             }
+            Divider()
             HStack {
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                 } label: {
-                    Label { Text("Exportar Contexto") } icon: { Image(systemName: "doc.on.clipboard").foregroundStyle(Color.brand) }
+                    Label { Text(tr("Exportar Contexto", "Export Context")) } icon: { Image(systemName: "doc.on.clipboard").foregroundStyle(Color.brand) }
                 }
                 AgentMenu { store.manage(with: $0, repo: repo.url, context: text) }
-                    .help("Abre um coding agent no Terminal neste repo, com este contexto, para decidir o que fazer")
+                    .help(tr("Abre um coding agent no Terminal neste repo, com este contexto, para decidir o que fazer", "Opens a coding agent in Terminal in this repo, with this context, to decide what to do"))
                 Spacer()
                 Button("OK") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(Color.brand)
             }
+            .disabled(details == nil && error == nil)
+            .padding()
         }
-        .padding()
-        .frame(width: 600, height: 420)
+        .frame(width: 600, height: 460)
         .task {
-            var parts = [contextReport(repos: [(url: repo.url, status: repo.status)])]
-            do {
-                let d = try await Git.pendingDetails(of: repo.url)
-                if !d.files.isEmpty { parts.append("Arquivos não commitados:\n\n" + d.files.joined(separator: "\n") + "\n") }
-                if !d.commits.isEmpty { parts.append("Commits não enviados:\n\n" + d.commits.joined(separator: "\n") + "\n") }
-            } catch {
-                parts.append((error as? GitError)?.message ?? error.localizedDescription)
+            do { details = try await Git.pendingDetails(of: repo.url) } catch {
+                self.error = (error as? GitError)?.message ?? error.localizedDescription
             }
-            text = parts.joined(separator: "\n")
         }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "folder").foregroundStyle(Color.brand)
+                Text(repo.name).font(.title3.bold())
+                if let s = repo.status {
+                    Text(s.branch ?? "detached")
+                        .font(.callout.monospaced())
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(.quaternary, in: Capsule())
+                }
+            }
+            Text(repo.url.path).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            if let s = repo.status {
+                HStack(spacing: 14) {
+                    if s.changes > 0 { stat("pencil", tr("\(s.changes) não commitados", "\(s.changes) uncommitted"), .orange) }
+                    if s.ahead > 0 { stat("arrow.up", tr("\(s.ahead) não enviados", "\(s.ahead) unpushed"), .orange) }
+                    if s.behind > 0 { stat("arrow.down", tr("\(s.behind) atrás", "\(s.behind) behind"), .secondary) }
+                    if s.branch != nil && !s.hasUpstream { stat("exclamationmark.circle", tr("sem upstream", "no upstream"), .orange) }
+                    if !s.isPending && s.behind == 0 { stat("checkmark.circle", tr("limpo", "clean"), .secondary) }
+                    Spacer()
+                    if let date = s.lastCommit {
+                        stat("clock", tr("último commit ", "last commit ") + date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: appLocale)), .secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .font(.callout)
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    private func stat(_ icon: String, _ title: String, _ color: Color) -> some View {
+        Label(title, systemImage: icon).foregroundStyle(color)
+    }
+
+    private func section(_ title: String, _ count: Int, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(title) (\(count))").font(.headline)
+            rows()
+        }
+    }
+}
+
+/// One `git status --short` line: a coloured kind badge, then the path with its folder dimmed.
+struct FileRow: View {
+    let line: String
+
+    var body: some View {
+        let code = String(line.prefix(2))
+        let path = String(line.dropFirst(3))
+        let (label, color) = Self.kind(code)
+        let slash = path.lastIndex(of: "/").map { path.index(after: $0) } ?? path.startIndex
+        HStack(spacing: 10) {
+            Text(label)
+                .font(.caption.bold())
+                .foregroundStyle(color)
+                .frame(width: 84, alignment: .leading)
+            (Text(path[..<slash]).foregroundStyle(.secondary) + Text(path[slash...]))
+                .monospaced()
+                .lineLimit(1).truncationMode(.middle)
+            if code.first != " " && code.first != "?" {
+                Text("staged").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private static func kind(_ code: String) -> (String, Color) {
+        if code == "??" { return (tr("NOVO", "NEW"), .orange) }
+        if code.contains("U") || code == "AA" || code == "DD" { return (tr("CONFLITO", "CONFLICT"), .red) }
+        if code.contains("D") { return (tr("REMOVIDO", "DELETED"), .orange) }
+        if code.contains("R") { return (tr("RENOMEADO", "RENAMED"), .orange) }
+        if code.contains("A") { return (tr("ADICIONADO", "ADDED"), .orange) }
+        return (tr("MODIFICADO", "MODIFIED"), .orange)
     }
 }
 
@@ -510,8 +673,8 @@ struct AgentMenu: View {
     let open: (String) -> Void
     var body: some View {
         Menu {
-            Button("Gerenciar com o Claude") { open("claude") }
-            Button("Gerenciar com o Codex") { open("codex") }
+            Button(tr("Gerenciar com o Claude", "Manage with Claude")) { open("claude") }
+            Button(tr("Gerenciar com o Codex", "Manage with Codex")) { open("codex") }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -519,5 +682,49 @@ struct AgentMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .opacity(0.5)
+    }
+}
+
+enum Language: String { case system, pt, en }
+
+/// UI text in the chosen language: Portuguese (default) or English; "Sistema" follows macOS (Portuguese if it is pt).
+/// Reports and agent prompts stay Portuguese.
+func tr(_ pt: String, _ en: String) -> String { isPortuguese ? pt : en }
+
+var isPortuguese: Bool {
+    switch Language(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .pt {
+    case .pt: true
+    case .en: false
+    case .system: Locale.preferredLanguages.first?.hasPrefix("pt") ?? false
+    }
+}
+
+var appLocale: Locale { Locale(identifier: isPortuguese ? "pt_BR" : "en_US") }
+
+/// Ajustes (⌘,): language, table sort memory, auto refresh and fetch on launch.
+struct SettingsView: View {
+    @AppStorage("language") private var language = Language.pt
+    @AppStorage("rememberSort") private var rememberSort = true
+    @AppStorage("autoRefreshMinutes") private var autoRefreshMinutes = 0
+    @AppStorage("fetchOnLaunch") private var fetchOnLaunch = false
+
+    var body: some View {
+        Form {
+            Picker(tr("Idioma", "Language"), selection: $language) {
+                Text(tr("Sistema", "System")).tag(Language.system)
+                Text("Português").tag(Language.pt)
+                Text("English").tag(Language.en)
+            }
+            Toggle(tr("Lembrar a ordenação da tabela", "Remember the table sort order"), isOn: $rememberSort)
+            Picker(tr("Atualizar status automaticamente", "Refresh status automatically"), selection: $autoRefreshMinutes) {
+                Text(tr("Nunca", "Never")).tag(0)
+                ForEach([5, 15, 30], id: \.self) { Text(tr("A cada \($0) min", "Every \($0) min")).tag($0) }
+            }
+            Toggle(tr("Fazer fetch ao abrir o app", "Fetch when the app opens"), isOn: $fetchOnLaunch)
+        }
+        .formStyle(.grouped)
+        .frame(width: 440)
+        .fixedSize()
+        .id(language)
     }
 }
