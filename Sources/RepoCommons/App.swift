@@ -74,9 +74,10 @@ final class Store {
     }
 
     /// Opens Terminal running `agent` (claude or codex) with the context report and a triage prompt, in the
-    /// deepest folder holding every repo so the agent can reach all of them.
-    func manage(with agent: String) {
-        let urls = repos.filter { !isIgnored($0.url) }.map(\.url)
+    /// deepest folder holding every repo so the agent can reach all of them. With `repo`, only that repo, in
+    /// its own folder, and `context` (the "Sobre" text) instead of the all-repos report.
+    func manage(with agent: String, repo: URL? = nil, context: String? = nil) {
+        let urls = repo.map { [$0] } ?? repos.filter { !isIgnored($0.url) }.map(\.url)
         let prompt = """
         Abaixo está o estado dos meus repositórios git. Para cada repo com trabalho pendente (mudanças não \
         commitadas ou commits não enviados), investigue o que está pendente (git status, git diff, git log) e \
@@ -87,7 +88,7 @@ final class Store {
         """ : "")
 
 
-        """ + contextReport(repos: repos.filter { !isIgnored($0.url) }.map { (url: $0.url, status: $0.status) })
+        """ + (context ?? contextReport(repos: repos.filter { !isIgnored($0.url) }.map { (url: $0.url, status: $0.status) }))
         let dir = commonAncestor(of: urls) ?? FileManager.default.homeDirectoryForCurrentUser
         let id = UUID().uuidString
         let promptURL = FileManager.default.temporaryDirectory.appendingPathComponent("rc-\(id).txt")
@@ -235,6 +236,7 @@ struct ContentView: View {
     @State private var onlyUnpushed = false
     @State private var sortOrder = [KeyPathComparator(\Repo.name)]
     @State private var query = ""
+    @State private var about: Repo?
 
     private var folder: URL? {
         if case .folder(let url) = scope { return url }
@@ -297,16 +299,7 @@ struct ContentView: View {
                     }
                     .buttonStyle(.borderless)
                     .help("Copia o estado de todos os repos (exceto ignorados), para colar num coding agent")
-                    Menu {
-                        Button("Gerenciar com o Claude") { store.manage(with: "claude") }
-                        Button("Gerenciar com o Codex") { store.manage(with: "codex") }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .opacity(0.5)
+                    AgentMenu { store.manage(with: $0) }
                     .help("Abre um coding agent no Terminal com o contexto, para decidir o que fazer em cada repo pendente")
                 }
                 .padding(10)
@@ -366,6 +359,7 @@ struct ContentView: View {
             }
         }
         .task { await store.refresh() }
+        .sheet(item: $about) { AboutSheet(repo: $0) }
     }
 
     private var table: some View {
@@ -420,6 +414,10 @@ struct ContentView: View {
         }
         .overlay { if visible.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) } }
         .contextMenu(forSelectionType: URL.self) { urls in
+            if urls.count == 1, let repo = store.repos.first(where: { $0.url == urls.first }) {
+                Button("Sobre") { about = repo }
+                Divider()
+            }
             Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }
             ForEach(openers, id: \.bundleID) { opener in
                 if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: opener.bundleID) {
@@ -463,4 +461,63 @@ struct ContentView: View {
         (title: "Abrir com Code", bundleID: "com.microsoft.VSCode"),
         (title: "Abrir com Zed", bundleID: "dev.zed.Zed"),
     ]
+}
+
+/// One repo's pending work: changed files and commits on no remote, with a button to copy it all.
+struct AboutSheet: View {
+    let repo: Repo
+    @State private var text = "Carregando…"
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(repo.name).font(.headline)
+            ScrollView {
+                Text(text).monospaced().textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack {
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                } label: {
+                    Label { Text("Exportar Contexto") } icon: { Image(systemName: "doc.on.clipboard").foregroundStyle(Color.brand) }
+                }
+                AgentMenu { store.manage(with: $0, repo: repo.url, context: text) }
+                    .help("Abre um coding agent no Terminal neste repo, com este contexto, para decidir o que fazer")
+                Spacer()
+                Button("OK") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(Color.brand)
+            }
+        }
+        .padding()
+        .frame(width: 600, height: 420)
+        .task {
+            var parts = [contextReport(repos: [(url: repo.url, status: repo.status)])]
+            do {
+                let d = try await Git.pendingDetails(of: repo.url)
+                if !d.files.isEmpty { parts.append("Arquivos não commitados:\n\n" + d.files.joined(separator: "\n") + "\n") }
+                if !d.commits.isEmpty { parts.append("Commits não enviados:\n\n" + d.commits.joined(separator: "\n") + "\n") }
+            } catch {
+                parts.append((error as? GitError)?.message ?? error.localizedDescription)
+            }
+            text = parts.joined(separator: "\n")
+        }
+    }
+}
+
+/// "…" menu that opens Claude or Codex in Terminal; `open` gets the agent's command name.
+struct AgentMenu: View {
+    let open: (String) -> Void
+    var body: some View {
+        Menu {
+            Button("Gerenciar com o Claude") { open("claude") }
+            Button("Gerenciar com o Codex") { open("codex") }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .opacity(0.5)
+    }
 }

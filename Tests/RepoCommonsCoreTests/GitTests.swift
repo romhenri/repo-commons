@@ -341,3 +341,20 @@ private func pushFromElsewhere(_ root: URL, _ remote: URL, _ name: String) throw
     #expect(path("/a", "/b") == "/")
     #expect(path() == nil)
 }
+
+@Test func pendingDetailsListChangedFilesAndUnpushedCommits() async throws {
+    let (_, _, clone) = try clonedRepo()
+    try commit(clone, "c1")
+    try write(clone, "new.txt")
+    try write(clone, "a", "changed")
+    let d = try await Git.pendingDetails(of: clone)
+    #expect(d.files == [" M a", "?? new.txt"])
+    #expect(d.commits.count == 1 && d.commits[0].hasSuffix(" c1"))
+}
+
+@Test func pendingDetailsOfAnEmptyRepoAreEmpty() async throws {
+    let dir = try tempDir()
+    try sh(dir, "init", "-q")
+    let d = try await Git.pendingDetails(of: dir)
+    #expect(d.files.isEmpty && d.commits.isEmpty)
+}

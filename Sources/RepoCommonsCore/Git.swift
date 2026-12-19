@@ -64,6 +64,14 @@ public enum Git {
         return s
     }
 
+    /// What is pending in one repo: `git status --short` lines, and "hash subject" of HEAD's commits on no remote.
+    public static func pendingDetails(of repo: URL) async throws -> (files: [String], commits: [String]) {
+        let files = try await run(["--no-optional-locks", "status", "--short", "--untracked-files=all"], in: repo)
+        // A repo with no commits has no HEAD: nothing to push, so the failing log just means no commits.
+        let commits = (try? await run(["log", "--format=%h %s", "HEAD", "--not", "--remotes"], in: repo)) ?? ""
+        return (files.split(separator: "\n").map(String.init), commits.split(separator: "\n").map(String.init))
+    }
+
     public static func fetch(_ repo: URL) async throws {
         _ = try await run(["fetch", "--quiet"], in: repo)
     }
